@@ -89,3 +89,7 @@ export const AUTOSAVE_DEBOUNCE_MS = 500;
 export const MEDIA_PLAYER_FEATURE = {
   VOLUME_SET: 4,
 } as const;
+
+// Delay before re-selecting the sound bar input after the box powers on, so
+// it lands after the CEC power-on handshake has finished moving the input.
+export const SOUNDBAR_AUTO_SWITCH_DELAY_MS = 8000;

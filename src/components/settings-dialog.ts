@@ -1,6 +1,8 @@
 import { LitElement, html, css } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import type { HomeAssistant } from "custom-card-helpers";
+import { HaService } from "../lib/ha-service";
+import type { SoundbarSettings, UiSettingsOverride } from "../types";
 import { saveUiSettings, clearUiSettings } from "../lib/ui-settings-storage";
 import { clearOverride } from "../lib/app-shortcuts-storage";
 import { debounce } from "../lib/debounce";
@@ -19,9 +21,12 @@ export class OrbitSettingsDialog extends LitElement {
   @property({ attribute: false }) remoteEntity!: string;
   @property({ type: Number }) sensitivity = DEFAULT_TRACKPAD_SENSITIVITY_PX;
   @property() theme: CardThemeId = "default";
+  @property({ attribute: false }) baseSettings: UiSettingsOverride | null = null;
+  @property({ attribute: false }) soundbar: SoundbarSettings | null = null;
 
   @state() private _draftSensitivity = DEFAULT_TRACKPAD_SENSITIVITY_PX;
   @state() private _draftTheme: CardThemeId = "default";
+  @state() private _draftSoundbar: SoundbarSettings | null = null;
   @state() private _saving = false;
   @state() private _error: string | null = null;
 
@@ -35,6 +40,7 @@ export class OrbitSettingsDialog extends LitElement {
     if (changed.has("open") && this.open) {
       this._draftSensitivity = this.sensitivity;
       this._draftTheme = this.theme;
+      this._draftSoundbar = this.soundbar;
       this._saving = false;
       this._error = null;
     }
@@ -65,6 +71,39 @@ export class OrbitSettingsDialog extends LitElement {
     );
   }
 
+  private _notifySoundbarChanged(): void {
+    this.dispatchEvent(
+      new CustomEvent("settings-changed", {
+        detail: { settings: { soundbar: this._draftSoundbar ?? undefined } },
+        bubbles: true,
+        composed: true,
+      })
+    );
+  }
+
+  private _soundbarSources(): string[] {
+    const entity = this._draftSoundbar?.entity;
+    const list = entity ? this.hass.states[entity]?.attributes?.source_list : undefined;
+    return Array.isArray(list) ? list.filter((s): s is string => typeof s === "string") : [];
+  }
+
+  private _updateSoundbar(patch: Partial<SoundbarSettings>): void {
+    const current = this._draftSoundbar ?? { entity: "", source: "" };
+    const next = { ...current, ...patch };
+    // A different sound bar has a different source list, so a stale source
+    // would silently fail to match anything.
+    if (patch.entity !== undefined && patch.entity !== current.entity) next.source = "";
+    this._draftSoundbar = next.entity ? next : null;
+    this._notifySoundbarChanged();
+    this._debouncedSave();
+  }
+
+  private _sendSoundbarSource = (): void => {
+    const sb = this._draftSoundbar;
+    if (!sb?.entity || !sb.source) return;
+    new HaService(this.hass, this.remoteEntity).selectSource(sb.entity, sb.source);
+  };
+
   private _close = (): void => {
     this._debouncedSave.flush();
     this.dispatchEvent(new CustomEvent("settings-closed", { bubbles: true, composed: true }));
@@ -73,10 +112,14 @@ export class OrbitSettingsDialog extends LitElement {
   private async _commitSave(): Promise<void> {
     this._saving = true;
     this._error = null;
-    const ok = await saveUiSettings(this.hass, this.remoteEntity, {
+    const next: UiSettingsOverride = {
+      ...this.baseSettings,
       sensitivity: this._draftSensitivity,
       theme: this._draftTheme,
-    });
+    };
+    if (this._draftSoundbar?.entity) next.soundbar = this._draftSoundbar;
+    else delete next.soundbar;
+    const ok = await saveUiSettings(this.hass, this.remoteEntity, next);
     this._saving = false;
     if (!ok) {
       this._error = "Couldn't save settings — check your connection and try again.";
@@ -87,6 +130,8 @@ export class OrbitSettingsDialog extends LitElement {
     this._debouncedSave.cancel();
     this._draftSensitivity = DEFAULT_TRACKPAD_SENSITIVITY_PX;
     this._draftTheme = "default";
+    this._draftSoundbar = null;
+    this._notifySoundbarChanged();
     this._notifyChanged();
     this._notifyThemeChanged();
     this._saving = true;
@@ -205,6 +250,53 @@ export class OrbitSettingsDialog extends LitElement {
             </div>
           </div>
 
+          <div class="section">
+            <div class="section-title">Sound bar</div>
+            <ha-entity-picker
+              .hass=${this.hass}
+              .value=${this._draftSoundbar?.entity ?? ""}
+              .includeDomains=${["media_player"]}
+              allow-custom-entity
+              @value-changed=${(e: CustomEvent<{ value: string }>) =>
+                this._updateSoundbar({ entity: e.detail.value ?? "" })}
+            ></ha-entity-picker>
+            ${this._draftSoundbar?.entity
+              ? html`
+                  <div class="slider-row">
+                    <select
+                      class="source-select"
+                      @change=${(e: Event) =>
+                        this._updateSoundbar({ source: (e.target as HTMLSelectElement).value })}
+                    >
+                      <option value="" ?selected=${!this._draftSoundbar.source}>Choose input…</option>
+                      ${this._soundbarSources().map(
+                        (s) =>
+                          html`<option value=${s} ?selected=${s === this._draftSoundbar?.source}>${s}</option>`
+                      )}
+                    </select>
+                    <mwc-button
+                      ?disabled=${!this._draftSoundbar.source}
+                      @click=${this._sendSoundbarSource}
+                      >Send now</mwc-button
+                    >
+                  </div>
+                  <label class="toggle-row">
+                    <input
+                      type="checkbox"
+                      .checked=${this._draftSoundbar.autoSwitch === true}
+                      @change=${(e: Event) =>
+                        this._updateSoundbar({ autoSwitch: (e.target as HTMLInputElement).checked })}
+                    />
+                    Re-select this input when the box turns on
+                  </label>
+                `
+              : ""}
+            <p class="hint">
+              Sent through the sound bar's own Home Assistant integration (e.g. SmartThings or
+              Samsung), not HDMI-CEC. Auto-switch only runs while a dashboard with this card is open.
+            </p>
+          </div>
+
           <div class="status">
             <p class="hint">${this._saving ? "Saving…" : "Synced to your Home Assistant account."}</p>
             ${this._error ? html`<p class="hint error">${this._error}</p>` : ""}
@@ -256,6 +348,20 @@ export class OrbitSettingsDialog extends LitElement {
         min-width: 3.5em;
         text-align: right;
         color: var(--secondary-text-color);
+      }
+      .source-select {
+        flex: 1;
+        min-width: 0;
+        padding: 8px;
+        border-radius: 8px;
+        border: 1px solid var(--divider-color);
+        background: var(--card-background-color);
+        color: var(--primary-text-color);
+      }
+      .toggle-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
       }
       .button-row {
         display: flex;

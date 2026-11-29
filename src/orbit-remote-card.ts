@@ -26,6 +26,7 @@ import {
   KEYCODE,
   MEDIA_PLAYER_FEATURE,
   UNAVAILABLE_GRACE_MS,
+  SOUNDBAR_AUTO_SWITCH_DELAY_MS,
 } from "./const";
 import { loadOverride } from "./lib/app-shortcuts-storage";
 import { getCardTheme, type CardThemeId } from "./lib/card-themes";
@@ -43,6 +44,7 @@ import {
 import { DragReorderController } from "./lib/drag-reorder-controller";
 import type { AppShortcut, OrbitRemoteCardConfig, UiSettingsOverride } from "./types";
 import type { KeyCode } from "./const";
+import { HaService } from "./lib/ha-service";
 
 // Static per-button visuals/behavior for every LayoutItemId that isn't the
 // trackpad, D-pad, or volume slider (those three render their own
@@ -249,6 +251,8 @@ export class OrbitRemoteCard extends LitElement {
 
     if (!changed.has("hass") && !changed.has("_activeBoxId")) return;
 
+    this._maybeAutoSwitchSoundbar(changed.get("hass") as HomeAssistant | undefined, box);
+
     const stateObj = this.hass.states[box.remote_entity];
     const unavailable = !stateObj || stateObj.state === "unavailable";
 
@@ -265,6 +269,20 @@ export class OrbitRemoteCard extends LitElement {
         this._showUnavailable = true;
       }, UNAVAILABLE_GRACE_MS);
     }
+  }
+
+  private _maybeAutoSwitchSoundbar(oldHass: HomeAssistant | undefined, box: ResolvedBox): void {
+    const sb = this._uiSettingsOverride?.soundbar;
+    if (!oldHass || !sb?.autoSwitch || !sb.entity || !sb.source) return;
+    const wasOn = oldHass.states[box.remote_entity]?.state === "on";
+    const isOn = this.hass.states[box.remote_entity]?.state === "on";
+    if (wasOn || !isOn) return;
+    window.setTimeout(() => {
+      new HaService(this.hass, box.remote_entity, this._config.diagnostic_logging).selectSource(
+        sb.entity,
+        sb.source
+      );
+    }, SOUNDBAR_AUTO_SWITCH_DELAY_MS);
   }
 
   private _loadOverrides(remoteEntity: string): void {
@@ -608,6 +626,8 @@ export class OrbitRemoteCard extends LitElement {
           .remoteEntity=${box.remote_entity}
           .sensitivity=${this._sensitivity}
           .theme=${this._theme}
+          .baseSettings=${this._uiSettingsOverride}
+          .soundbar=${this._uiSettingsOverride?.soundbar ?? null}
           @settings-changed=${this._settingsChanged}
           @settings-closed=${this._closeSettings}
           @open-app-picker=${this._openAppPicker}
