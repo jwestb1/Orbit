@@ -69,6 +69,10 @@ export class HaService {
     this._callService("remote", "turn_on", { activity: packageId }, this.remoteEntity);
   }
 
+  selectSource(mediaPlayerEntity: string, source: string): void {
+    this._callService("media_player", "select_source", { source }, mediaPlayerEntity);
+  }
+
   playMedia(mediaPlayerEntity: string, contentId: string, contentType: string): void {
     this._callService(
       "media_player",

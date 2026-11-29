@@ -73,6 +73,20 @@ describe("ui-settings-storage", () => {
     expect(await loadUiSettings(hass, "remote.shield")).toEqual({ sensitivity: 14 });
   });
 
+  it("round-trips sound bar settings and drops malformed ones", async () => {
+    vi.stubGlobal("localStorage", fakeLocalStorage());
+    const hass = fakeHass();
+    const soundbar = { entity: "media_player.soundbar", source: "HDMI ARC", autoSwitch: true };
+    await saveUiSettings(hass, "remote.shield", { soundbar });
+    expect(await loadUiSettings(hass, "remote.shield")).toEqual({ soundbar });
+
+    await saveUiSettings(hass, "remote.shield", {
+      sensitivity: 9,
+      soundbar: { entity: "", source: 3 },
+    } as unknown as UiSettingsOverride);
+    expect(await loadUiSettings(hass, "remote.shield")).toEqual({ sensitivity: 9 });
+  });
+
   it("round-trips a valid theme id", async () => {
     vi.stubGlobal("localStorage", fakeLocalStorage());
     const hass = fakeHass();

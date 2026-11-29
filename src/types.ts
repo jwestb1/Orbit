@@ -58,8 +58,19 @@ export interface OrbitRemoteCardConfig extends LovelaceCardConfig {
 
 export type RemoteDirection = "SHORT" | "START_LONG" | "END_LONG";
 
+// Sound bar that Orbit re-selects an input on, via the sound bar's own Home
+// Assistant media_player entity (HDMI-CEC can't be driven from the card).
+export interface SoundbarSettings {
+  entity: string;
+  source: string;
+  // Re-send `source` a few seconds after the box turns on, to undo the
+  // sound bar hopping inputs during the CEC power-on handshake.
+  autoSwitch?: boolean;
+}
+
 export interface UiSettingsOverride {
   sensitivity?: number;
   buttonLayout?: LayoutItem[];
   theme?: CardThemeId;
+  soundbar?: SoundbarSettings;
 }
