@@ -184,6 +184,19 @@ apps:
 
 <br>
 
+**Easiest: use the TVs from the Orbit integration.** With the optional
+integration installed, turn on **Use my TVs from the Orbit integration** in
+the card editor (or set `mode: orbit`). The switcher then lists every TV and
+box added there. Adding, renaming or removing one shows up the next time you
+open the dashboard, and each browser remembers the TV it last controlled.
+
+```yaml
+type: custom:orbit-remote-card
+mode: orbit
+```
+
+**Or list them on the card itself:**
+
 Provide `boxes` instead of `remote_entity` to get a tab/dropdown switcher
 at the top of the card. Each box keeps its own personal
 app-shortcut/trackpad overrides. This is fully optional — one card per TV
@@ -225,7 +238,8 @@ integration's own entities). All it adds:
 - 🏠 A real **Settings → Devices & Services** setup page: discovers your
   Android TV, Samsung and LG devices and lets you add/rename/remove each one
   from one place, instead of hand-typing entity IDs. (To remove one, use the
-  **⋮** menu next to it. Cards keep their own list, so remove it there too.)
+  **⋮** menu next to it. Cards that list their own TVs need it removed there
+  too; cards set to use the integration's TVs update by themselves.)
 - 🔍 A **"configured boxes" quick-pick** in the card's dashboard editor
   (gracefully falls back to the plain entity picker if this integration
   isn't installed).

@@ -39,6 +39,8 @@ import {
   isPoweredOn,
 } from "./lib/device-platform";
 import { configuredAppsFor, defaultAppsFor } from "./lib/tv-apps";
+import { loadLastBox, saveLastBox } from "./lib/last-box-storage";
+import { tryListOrbitBoxes, type OrbitBox } from "./lib/orbit-backend";
 import {
   DEFAULT_LAYOUT,
   GRID_COLUMNS,
@@ -97,6 +99,9 @@ export class OrbitRemoteCard extends LitElement {
   @property({ attribute: false }) hass!: HomeAssistant;
   @state() private _config!: OrbitRemoteCardConfig;
   @state() private _activeBoxId?: string;
+  // "orbit" mode only: null until the integration has answered.
+  @state() private _orbitBoxes: OrbitBox[] | null = null;
+  @state() private _orbitUnreachable = false;
   @state() private _showUnavailable = false;
   @state() private _textInputOpen = false;
   @state() private _appLauncherOpen = false;
@@ -107,6 +112,7 @@ export class OrbitRemoteCard extends LitElement {
   @state() private _layoutEditMode = false;
   @state() private _draftLayout: LayoutItem[] | null = null;
 
+  private _orbitBoxesRequested = false;
   private _unavailableTimer?: number;
   private _overridesLoadedForEntity?: string;
   private _overridesLoadToken = 0;
@@ -130,13 +136,15 @@ export class OrbitRemoteCard extends LitElement {
   }
 
   private get _boxes(): ResolvedBox[] {
-    return resolveBoxes(this._config);
+    return resolveBoxes(this._config, this._orbitBoxes);
   }
 
   // Only undefined if setConfig's validation somehow let through an empty
   // config — every valid config resolves to at least one box.
   private get _activeBox(): ResolvedBox | undefined {
-    return resolveActiveBox(this._boxes, this._config, this._activeBoxId);
+    const preferred =
+      this._activeBoxId ?? (this._config.mode === "orbit" ? loadLastBox() : undefined);
+    return resolveActiveBox(this._boxes, this._config, preferred);
   }
 
   private get _apps(): AppShortcut[] {
@@ -169,6 +177,7 @@ export class OrbitRemoteCard extends LitElement {
 
   private _onBoxSelected = (e: CustomEvent<{ id: string }>): void => {
     this._activeBoxId = e.detail.id;
+    if (this._config.mode === "orbit") saveLastBox(e.detail.id);
   };
 
   private get _sensitivity(): number {
@@ -231,8 +240,34 @@ export class OrbitRemoteCard extends LitElement {
     return 6;
   }
 
+  // Re-reads the device list whenever the dashboard is opened or returned to,
+  // so TVs added or removed in the integration show up without a reload.
+  connectedCallback(): void {
+    super.connectedCallback();
+    document.addEventListener("visibilitychange", this._onVisibilityChange);
+    this._orbitBoxesRequested = false;
+    this._refreshOrbitBoxes();
+  }
+
+  private _onVisibilityChange = (): void => {
+    if (document.visibilityState !== "visible") return;
+    this._orbitBoxesRequested = false;
+    this._refreshOrbitBoxes();
+  };
+
+  private _refreshOrbitBoxes(): void {
+    if (this._orbitBoxesRequested || !this.hass || this._config?.mode !== "orbit") return;
+    this._orbitBoxesRequested = true;
+    void tryListOrbitBoxes(this.hass).then((boxes) => {
+      // A failed refresh keeps the devices already on screen.
+      if (boxes) this._orbitBoxes = boxes;
+      this._orbitUnreachable = !boxes;
+    });
+  }
+
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    document.removeEventListener("visibilitychange", this._onVisibilityChange);
     window.clearTimeout(this._unavailableTimer);
   }
 
@@ -241,6 +276,8 @@ export class OrbitRemoteCard extends LitElement {
     if (
       changed.has("_config") ||
       changed.has("_activeBoxId") ||
+      changed.has("_orbitBoxes") ||
+      changed.has("_orbitUnreachable") ||
       changed.has("_showUnavailable") ||
       changed.has("_textInputOpen") ||
       changed.has("_appLauncherOpen") ||
@@ -269,6 +306,7 @@ export class OrbitRemoteCard extends LitElement {
 
   protected willUpdate(changed: PropertyValues): void {
     if (!this._config) return;
+    this._refreshOrbitBoxes();
 
     const box = this._activeBox;
     if (!box) return;
@@ -280,7 +318,7 @@ export class OrbitRemoteCard extends LitElement {
       this._loadOverrides(box.remote_entity);
     }
 
-    if (!changed.has("hass") && !changed.has("_activeBoxId")) return;
+    if (!changed.has("hass") && !changed.has("_activeBoxId") && !changed.has("_orbitBoxes")) return;
 
     this._maybeAutoSwitchSoundbar(changed.get("hass") as HomeAssistant | undefined, box);
 
@@ -556,12 +594,22 @@ export class OrbitRemoteCard extends LitElement {
     `;
   }
 
+  private get _placeholder(): string {
+    if (this._config.mode !== "orbit") return "Select a TV or box in the card editor to get started.";
+    if (this._orbitBoxes) {
+      return "No TVs yet. Add one in Settings › Devices & Services › Orbit.";
+    }
+    return this._orbitUnreachable
+      ? "Couldn't load your TVs. Check that the Orbit integration is installed."
+      : "Loading TVs…";
+  }
+
   render() {
     const box = this._activeBox;
     if (!box) {
       return html`
         <ha-card>
-          <div class="placeholder">Select a TV or box in the card editor to get started.</div>
+          <div class="placeholder">${this._placeholder}</div>
         </ha-card>
       `;
     }

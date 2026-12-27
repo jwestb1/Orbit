@@ -29,8 +29,14 @@ export class OrbitBoxSwitcher extends LitElement {
 
     if (this.boxes.length > TAB_THRESHOLD) {
       return html`
-        <select class="dropdown" .value=${this.activeId ?? ""} @change=${this._onDropdownChange}>
-          ${this.boxes.map((box) => html`<option value=${box.id}>${box.name}</option>`)}
+        <select class="dropdown" aria-label="TV or box" @change=${this._onDropdownChange}>
+          ${this.boxes.map(
+            // Set per option: a value on the <select> is applied before its
+            // options exist, so the first render would show the wrong one.
+            (box) => html`
+              <option value=${box.id} .selected=${box.id === this.activeId}>${box.name}</option>
+            `
+          )}
         </select>
       `;
     }
