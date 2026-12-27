@@ -65,7 +65,7 @@ export class OrbitTextInputSheet extends LitElement {
     const text = this._value.trim();
     if (!text) return;
     triggerHaptic(this.haptics, "light");
-    new HaService(this.hass, this.entity, this.diagnostics).sendCommand(`text:${text}`);
+    new HaService(this.hass, this.entity, this.diagnostics).sendText(text);
     this._value = "";
   };
 

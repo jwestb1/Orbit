@@ -22,7 +22,14 @@ function toResolvedBox(box: BoxConfig): ResolvedBox {
 // into one list, so the rest of the card only ever deals with "a list of
 // boxes" plus "which one is active" — never the two config shapes directly.
 export function resolveBoxes(config: OrbitRemoteCardConfig): ResolvedBox[] {
-  if (config.boxes && config.boxes.length > 0) {
+  // An explicit mode wins over whatever the other shape left behind: the
+  // editor keeps both, so without this a removed last box would fall back to
+  // the old single-box entity, and turning the switcher off would do nothing.
+  const useBoxes =
+    config.mode === "switcher"
+      ? !!config.boxes
+      : !!config.boxes?.length && !(config.mode === "single" && config.remote_entity);
+  if (config.boxes && useBoxes) {
     // Drop entries still missing a `remote_entity` — e.g. a row just added
     // in the editor before an entity has been picked yet. Treating them as
     // "not a box yet" (rather than an invalid config) lets the card fall
@@ -39,6 +46,20 @@ export function resolveBoxes(config: OrbitRemoteCardConfig): ResolvedBox[] {
       apps: config.apps,
     },
   ];
+}
+
+// Config with the box at `index` removed. `mode` is pinned to "switcher" so that
+// removing the last one leaves an empty card, not the pre-switcher entity.
+export function removeBoxAt(config: OrbitRemoteCardConfig, index: number): OrbitRemoteCardConfig {
+  const removed = config.boxes?.[index];
+  if (!removed) return config;
+  const next: OrbitRemoteCardConfig = {
+    ...config,
+    mode: "switcher",
+    boxes: config.boxes?.filter((_, i) => i !== index),
+  };
+  if (next.default_box === (removed.id ?? removed.remote_entity)) delete next.default_box;
+  return next;
 }
 
 // Prefers `preferredId` (e.g. the current tab selection) if it still exists

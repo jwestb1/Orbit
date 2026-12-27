@@ -4,7 +4,6 @@ import type { HomeAssistant } from "custom-card-helpers";
 import { HaService } from "../lib/ha-service";
 import { DEFAULT_APPS } from "../const";
 import { triggerHaptic } from "../lib/haptics";
-import { resolveLaunchTarget } from "../lib/app-launch-target";
 import type { AppShortcut } from "../types";
 
 @customElement("orbit-app-grid")
@@ -19,11 +18,14 @@ export class OrbitAppGrid extends LitElement {
   private _launch(app: AppShortcut) {
     if (this.disabled) return;
     triggerHaptic(this.haptics, "selection");
-    new HaService(this.hass, this.entity, this.diagnostics).launchApp(resolveLaunchTarget(app));
+    new HaService(this.hass, this.entity, this.diagnostics).launchShortcut(app);
     this.dispatchEvent(new CustomEvent("app-launched", { bubbles: true, composed: true }));
   }
 
   render() {
+    if (this.apps.length === 0) {
+      return html`<p class="empty">No apps to show. Turn the TV on, or add one under Customize.</p>`;
+    }
     return html`
       <div class="grid">
         ${this.apps.map(
@@ -61,6 +63,11 @@ export class OrbitAppGrid extends LitElement {
       color: var(--primary-text-color);
       cursor: pointer;
       font: inherit;
+    }
+    .empty {
+      margin: 0;
+      font-size: 0.85em;
+      color: var(--secondary-text-color);
     }
     .tile:active {
       background: var(--divider-color, #ccc);

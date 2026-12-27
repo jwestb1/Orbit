@@ -18,7 +18,6 @@ import {
   CARD_NAME,
   CARD_TYPE,
   LEGACY_CARD_TYPE,
-  DEFAULT_APPS,
   DEFAULT_LONG_PRESS_HOLD_SECS,
   DEFAULT_TRACKPAD_SENSITIVITY_PX,
   GRID_GAP_PX,
@@ -33,6 +32,13 @@ import { getCardTheme, type CardThemeId } from "./lib/card-themes";
 import { loadUiSettings, saveUiSettings } from "./lib/ui-settings-storage";
 import { resolveActiveBox, resolveBoxes, type ResolvedBox } from "./lib/box-resolver";
 import { resolveActivityLabel } from "./lib/activity-label";
+import {
+  detectPlatform,
+  findTvMediaPlayer,
+  isItemSupported,
+  isPoweredOn,
+} from "./lib/device-platform";
+import { configuredAppsFor, defaultAppsFor } from "./lib/tv-apps";
 import {
   DEFAULT_LAYOUT,
   GRID_COLUMNS,
@@ -134,7 +140,31 @@ export class OrbitRemoteCard extends LitElement {
   }
 
   private get _apps(): AppShortcut[] {
-    return this._appsOverride ?? this._activeBox?.apps ?? this._config.apps ?? DEFAULT_APPS;
+    return this._appsOverride ?? this._defaultApps;
+  }
+
+  private get _defaultApps(): AppShortcut[] {
+    const box = this._activeBox;
+    return box ? configuredAppsFor(this.hass, this._config, box) : [];
+  }
+
+  // Volume entity: the configured one, else a Samsung/LG TV's own.
+  private _volumeEntity(box: ResolvedBox): string | undefined {
+    if (box.media_player_entity) return box.media_player_entity;
+    return detectPlatform(this.hass, box.remote_entity) === "androidtv_remote"
+      ? undefined
+      : findTvMediaPlayer(this.hass, box.remote_entity);
+  }
+
+  private _activityLabel(box: ResolvedBox): string | undefined {
+    const stateObj = this.hass.states[box.remote_entity];
+    if (detectPlatform(this.hass, box.remote_entity) === "webostv") {
+      return isPoweredOn(stateObj?.state) ? stateObj?.attributes?.source : undefined;
+    }
+    return resolveActivityLabel(
+      stateObj?.attributes?.current_activity as string | undefined,
+      this._apps
+    );
   }
 
   private _onBoxSelected = (e: CustomEvent<{ id: string }>): void => {
@@ -229,11 +259,12 @@ export class OrbitRemoteCard extends LitElement {
     const box = this._activeBox;
     if (!box) return true;
 
-    return (
-      oldHass.states[box.remote_entity] !== this.hass.states[box.remote_entity] ||
-      (!!box.media_player_entity &&
-        oldHass.states[box.media_player_entity] !== this.hass.states[box.media_player_entity])
-    );
+    if (oldHass.entities !== this.hass.entities) return true;
+    return [
+      box.remote_entity,
+      box.media_player_entity,
+      findTvMediaPlayer(this.hass, box.remote_entity),
+    ].some((id) => !!id && oldHass.states[id] !== this.hass.states[id]);
   }
 
   protected willUpdate(changed: PropertyValues): void {
@@ -274,8 +305,8 @@ export class OrbitRemoteCard extends LitElement {
   private _maybeAutoSwitchSoundbar(oldHass: HomeAssistant | undefined, box: ResolvedBox): void {
     const sb = this._uiSettingsOverride?.soundbar;
     if (!oldHass || !sb?.autoSwitch || !sb.entity || !sb.source) return;
-    const wasOn = oldHass.states[box.remote_entity]?.state === "on";
-    const isOn = this.hass.states[box.remote_entity]?.state === "on";
+    const wasOn = isPoweredOn(oldHass.states[box.remote_entity]?.state);
+    const isOn = isPoweredOn(this.hass.states[box.remote_entity]?.state);
     if (wasOn || !isOn) return;
     window.setTimeout(() => {
       new HaService(this.hass, box.remote_entity, this._config.diagnostic_logging).selectSource(
@@ -459,10 +490,11 @@ export class OrbitRemoteCard extends LitElement {
       `;
     }
     if (id === "volume_slider") {
-      return box.media_player_entity
+      const volumeEntity = this._volumeEntity(box);
+      return volumeEntity
         ? html`<orbit-volume-slider
             .hass=${this.hass}
-            .entity=${box.media_player_entity}
+            .entity=${volumeEntity}
             ?disabled=${unavailable}
           ></orbit-volume-slider>`
         : "";
@@ -529,29 +561,25 @@ export class OrbitRemoteCard extends LitElement {
     if (!box) {
       return html`
         <ha-card>
-          <div class="placeholder">Select a remote entity in the card editor to get started.</div>
+          <div class="placeholder">Select a TV or box in the card editor to get started.</div>
         </ha-card>
       `;
     }
     const unavailable = this._showUnavailable;
-    const mediaPlayerState = box.media_player_entity
-      ? this.hass.states[box.media_player_entity]
-      : undefined;
+    const platform = detectPlatform(this.hass, box.remote_entity);
+    const volumeEntity = this._volumeEntity(box);
+    const mediaPlayerState = volumeEntity ? this.hass.states[volumeEntity] : undefined;
     const supportsVolumeSet =
       ((mediaPlayerState?.attributes.supported_features ?? 0) &
         MEDIA_PLAYER_FEATURE.VOLUME_SET) !==
       0;
     const items = this._effectiveLayout.filter(
-      (item) => item.id !== "volume_slider" || supportsVolumeSet
+      (item) =>
+        isItemSupported(platform, item.id) && (item.id !== "volume_slider" || supportsVolumeSet)
     );
     const activityLabel = unavailable
       ? undefined
-      : resolveActivityLabel(
-          this.hass.states[box.remote_entity]?.attributes?.current_activity as
-            | string
-            | undefined,
-          this._apps
-        );
+      : this._activityLabel(box);
 
     return html`
       <ha-card style=${styleMap(this._themeStyles)}>
@@ -616,7 +644,9 @@ export class OrbitRemoteCard extends LitElement {
           .open=${this._appPickerOpen}
           .remoteEntity=${box.remote_entity}
           .apps=${this._apps}
-          .configDefaultApps=${box.apps ?? this._config.apps ?? DEFAULT_APPS}
+          .configDefaultApps=${this._defaultApps}
+          .catalog=${defaultAppsFor(this.hass, box.remote_entity)}
+          .isAndroid=${platform === "androidtv_remote"}
           @app-picker-changed=${this._appPickerChanged}
           @app-picker-closed=${this._closeAppPicker}
         ></orbit-app-picker-dialog>

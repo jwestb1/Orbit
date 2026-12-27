@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveActiveBox, resolveBoxes } from "./box-resolver";
+import { removeBoxAt, resolveActiveBox, resolveBoxes } from "./box-resolver";
 import type { OrbitRemoteCardConfig } from "../types";
 
 function config(overrides: Partial<OrbitRemoteCardConfig> = {}): OrbitRemoteCardConfig {
@@ -86,6 +86,37 @@ describe("resolveBoxes", () => {
         apps: undefined,
       },
     ]);
+  });
+});
+
+describe("explicit mode", () => {
+  it("shows only the single device when the switcher is off but boxes are kept", () => {
+    const boxes = resolveBoxes(
+      config({ mode: "single", remote_entity: "remote.a", boxes: [{ remote_entity: "remote.b" }] })
+    );
+    expect(boxes.map((b) => b.id)).toEqual(["remote.a"]);
+  });
+});
+
+describe("removeBoxAt", () => {
+  it("removes just that box, and a default_box pointing at it", () => {
+    const next = removeBoxAt(
+      config({
+        boxes: [{ id: "a", remote_entity: "remote.a" }, { id: "b", remote_entity: "remote.b" }],
+        default_box: "a",
+      }),
+      0
+    );
+    expect(resolveBoxes(next).map((b) => b.id)).toEqual(["b"]);
+    expect(next.default_box).toBeUndefined();
+  });
+
+  it("doesn't bring back the pre-switcher entity when the last box is removed", () => {
+    const next = removeBoxAt(
+      config({ remote_entity: "remote.a", boxes: [{ remote_entity: "remote.a" }] }),
+      0
+    );
+    expect(resolveBoxes(next)).toEqual([]);
   });
 });
 

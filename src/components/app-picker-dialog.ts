@@ -6,8 +6,6 @@ import { debounce } from "../lib/debounce";
 import { AUTOSAVE_DEBOUNCE_MS, DEFAULT_APPS } from "../const";
 import type { AppShortcut } from "../types";
 
-const CATALOG_PACKAGES = new Set(DEFAULT_APPS.map((app) => app.package));
-
 // Lets the user toggle shortcuts on/off from the built-in default catalog
 // and hand-edit custom package-based shortcuts, without leaving the
 // dashboard's normal (non-edit) view. Edits apply live and auto-save
@@ -19,6 +17,10 @@ export class OrbitAppPickerDialog extends LitElement {
   @property({ attribute: false }) remoteEntity!: string;
   @property({ attribute: false }) apps: AppShortcut[] = [];
   @property({ attribute: false }) configDefaultApps: AppShortcut[] = [];
+
+  // Built-in choices for this device (see lib/tv-apps.ts).
+  @property({ attribute: false }) catalog: AppShortcut[] = DEFAULT_APPS;
+  @property({ type: Boolean }) isAndroid = true;
 
   @state() private _draftApps: AppShortcut[] = [];
   @state() private _saving = false;
@@ -43,8 +45,12 @@ export class OrbitAppPickerDialog extends LitElement {
     this._debouncedSave.cancel();
   }
 
+  private get _catalogPackages(): Set<string> {
+    return new Set(this.catalog.map((app) => app.package));
+  }
+
   private get _manualEntries(): AppShortcut[] {
-    return this._draftApps.filter((a) => !CATALOG_PACKAGES.has(a.package));
+    return this._draftApps.filter((a) => !this._catalogPackages.has(a.package));
   }
 
   private _setDraftApps(apps: AppShortcut[]): void {
@@ -54,7 +60,7 @@ export class OrbitAppPickerDialog extends LitElement {
   }
 
   private _replaceManualEntries(manual: AppShortcut[]): void {
-    const catalogEntries = this._draftApps.filter((a) => CATALOG_PACKAGES.has(a.package));
+    const catalogEntries = this._draftApps.filter((a) => this._catalogPackages.has(a.package));
     this._setDraftApps([...catalogEntries, ...manual]);
   }
 
@@ -121,7 +127,7 @@ export class OrbitAppPickerDialog extends LitElement {
   private async _commitSave(): Promise<void> {
     this._saving = true;
     this._error = null;
-    const catalogEntries = DEFAULT_APPS.map((catalogApp) =>
+    const catalogEntries = this.catalog.map((catalogApp) =>
       this._draftApps.find((a) => a.package === catalogApp.package)
     ).filter((a): a is AppShortcut => !!a);
     const apps = [...catalogEntries, ...this._manualEntries];
@@ -157,8 +163,8 @@ export class OrbitAppPickerDialog extends LitElement {
             Synced to your Home Assistant account — overrides the dashboard's configured app list.
           </p>
 
-          <div class="section-title">Default apps</div>
-          ${DEFAULT_APPS.map(
+          <div class="section-title">${this.isAndroid ? "Default apps" : "Apps and inputs"}</div>
+          ${this.catalog.map(
             (catalogApp) => html`
               <div class="source-row">
                 <ha-formfield .label=${catalogApp.name}>
@@ -202,15 +208,17 @@ export class OrbitAppPickerDialog extends LitElement {
                   @input=${this._updateManual(index, "name")}
                 ></ha-textfield>
                 <ha-textfield
-                  .label=${"Package ID"}
+                  .label=${this.isAndroid ? "Package ID" : "App ID or input name"}
                   .value=${app.package}
                   @input=${this._updateManual(index, "package")}
                 ></ha-textfield>
-                <ha-textfield
+                ${this.isAndroid
+                  ? html`<ha-textfield
                   .label=${"Deep link (optional)"}
                   .value=${app.link ?? ""}
                   @input=${this._updateManual(index, "link")}
-                ></ha-textfield>
+                ></ha-textfield>`
+                  : ""}
                 <ha-icon-button
                   .label=${"Move up"}
                   .disabled=${index === 0}

@@ -22,7 +22,6 @@ export class OrbitTrackpad extends LitElement {
 
   @state() private _pressed = false;
 
-  private _service?: HaService;
   private _serviceEntity?: string;
   private _serviceDiagnostics?: boolean;
   private _engine?: GestureEngine;
@@ -32,27 +31,19 @@ export class OrbitTrackpad extends LitElement {
   private _downY = 0;
   private _activePointers = 0;
 
-  private _getService(): HaService {
-    if (
-      !this._service ||
-      this._serviceEntity !== this.entity ||
-      this._serviceDiagnostics !== this.diagnostics
-    ) {
-      this._service = new HaService(this.hass, this.entity, this.diagnostics);
+  private _getEngine(): GestureEngine {
+    if (this._serviceEntity !== this.entity || this._serviceDiagnostics !== this.diagnostics) {
       this._serviceEntity = this.entity;
       this._serviceDiagnostics = this.diagnostics;
       this._engine = undefined;
     }
-    return this._service;
-  }
-
-  private _getEngine(): GestureEngine {
-    const service = this._getService();
     if (!this._engine) {
       this._engine = new GestureEngine(
         (code, holdSecs) => {
           triggerHaptic(this.haptics, holdSecs ? "medium" : "selection");
-          service.sendCommand(code, holdSecs);
+          // Built per send, so it always sees the current `hass` — the
+          // device's platform is read from its entity registry.
+          new HaService(this.hass, this.entity, this.diagnostics).sendCommand(code, holdSecs);
         },
         this.config.sensitivity
       );

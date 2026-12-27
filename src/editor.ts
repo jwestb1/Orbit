@@ -3,9 +3,16 @@ import { customElement, property, state } from "lit/decorators.js";
 import { fireEvent } from "custom-card-helpers";
 import type { HomeAssistant, LovelaceCardEditor } from "custom-card-helpers";
 import { DEFAULT_APPS, DEFAULT_TRACKPAD_SENSITIVITY_PX } from "./const";
+import { removeBoxAt } from "./lib/box-resolver";
+import { detectPlatform } from "./lib/device-platform";
+import { defaultAppsFor } from "./lib/tv-apps";
 import { tryListOrbitBoxes, type OrbitBox } from "./lib/orbit-backend";
 import { dialogSectionStyles } from "./lib/shared-styles";
 import type { AppShortcut, BoxConfig, OrbitRemoteCardConfig } from "./types";
+
+// LG TVs only have a media_player entity, so those are offered next to the
+// remote.* ones; every other media_player is left out.
+const CONTROL_DOMAINS = ["remote", "media_player"];
 
 @customElement("orbit-remote-card-editor")
 export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEditor {
@@ -32,8 +39,14 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
   }
 
   private get _apps(): AppShortcut[] {
-    return this._config?.apps ?? DEFAULT_APPS;
+    if (this._config?.apps) return this._config.apps;
+    const entity = this._config?.remote_entity;
+    return this._mode === "single" && entity ? defaultAppsFor(this.hass, entity) : DEFAULT_APPS;
   }
+
+  private _isControlEntity = (stateObj: { entity_id: string }): boolean =>
+    stateObj.entity_id.startsWith("remote.") ||
+    this.hass.entities?.[stateObj.entity_id]?.platform === "webostv";
 
   private get _mode(): "single" | "switcher" {
     return this._config?.mode ?? ((this._config?.boxes?.length ?? 0) > 0 ? "switcher" : "single");
@@ -52,9 +65,23 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
     return (e: CustomEvent<{ value: string }>): void => {
       if (!this._config) return;
       const value = e.detail.value;
-      const config = { ...this._config, [key]: value || undefined };
-      this._emit(config);
+      this._emitSingle({ ...this._config, [key]: value || undefined });
     };
+  }
+
+  // App shortcuts are brand-specific, so a list written for one brand must
+  // not follow a single-device card to another.
+  private _emitSingle(config: OrbitRemoteCardConfig): void {
+    const previous = this._config?.remote_entity;
+    const next = config.remote_entity;
+    if (
+      previous &&
+      next &&
+      detectPlatform(this.hass, previous) !== detectPlatform(this.hass, next)
+    ) {
+      delete config.apps;
+    }
+    this._emit(config);
   }
 
   // Toggling to switcher mode seeds `boxes` from the existing single-box
@@ -64,10 +91,29 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
     const checked = (e.target as HTMLInputElement).checked;
     const mode: "single" | "switcher" = checked ? "switcher" : "single";
     if (mode === "switcher" && this._boxes.length === 0 && this._config.remote_entity) {
-      const seeded: BoxConfig[] = [
-        { remote_entity: this._config.remote_entity, media_player_entity: this._config.media_player_entity },
-      ];
-      this._emit({ ...this._config, mode, boxes: seeded });
+      const box: BoxConfig = {
+        remote_entity: this._config.remote_entity,
+        media_player_entity: this._config.media_player_entity,
+      };
+      const config = { ...this._config, mode, boxes: [box] };
+      // The card-wide list is Android-only once there are several devices, so
+      // a Samsung/LG TV's own shortcuts move onto its entry.
+      if (config.apps && detectPlatform(this.hass, box.remote_entity) !== "androidtv_remote") {
+        box.apps = config.apps;
+        delete config.apps;
+      }
+      this._emit(config);
+      return;
+    }
+    const first = this._boxes.find((b) => !!b.remote_entity);
+    if (mode === "single" && !this._config.remote_entity && first) {
+      this._emit({
+        ...this._config,
+        mode,
+        remote_entity: first.remote_entity,
+        media_player_entity: first.media_player_entity,
+        apps: first.apps ?? this._config.apps,
+      });
       return;
     }
     this._emit({ ...this._config, mode });
@@ -93,8 +139,7 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
 
   private _removeBox(index: number): void {
     if (!this._config) return;
-    const boxes = this._boxes.filter((_, i) => i !== index);
-    this._emit({ ...this._config, boxes });
+    this._emit(removeBoxAt(this._config, index));
   }
 
   private _moveBox(index: number, direction: -1 | 1): void {
@@ -118,7 +163,7 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
   private _useOrbitBox(box: OrbitBox): void {
     if (!this._config) return;
     if (this._mode === "single") {
-      this._emit({
+      this._emitSingle({
         ...this._config,
         remote_entity: box.remote_entity_id,
         media_player_entity: box.media_player_entity_id ?? undefined,
@@ -199,7 +244,7 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
 
     return html`
       <div class="section">
-        <ha-formfield .label=${"Multiple boxes (device switcher)"}>
+        <ha-formfield .label=${"Multiple TVs or boxes (device switcher)"}>
           <ha-switch .checked=${this._mode === "switcher"} @change=${this._switcherToggled}></ha-switch>
         </ha-formfield>
       </div>
@@ -209,7 +254,7 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
             <div class="section">
               <div class="section-title">Quick add from Orbit</div>
               <p class="hint">
-                Boxes configured in Settings &rsaquo; Devices &amp; Services &rsaquo; Orbit.
+                TVs and boxes configured in Settings &rsaquo; Devices &amp; Services &rsaquo; Orbit.
               </p>
               <div class="orbit-boxes">
                 ${orbitBoxes.map(
@@ -229,8 +274,9 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
               <ha-entity-picker
                 .hass=${this.hass}
                 .value=${this._config.remote_entity ?? ""}
-                .label=${"Remote entity (required)"}
-                .includeDomains=${["remote"]}
+                .label=${"TV or box (required)"}
+                .includeDomains=${CONTROL_DOMAINS}
+                .entityFilter=${this._isControlEntity}
                 @value-changed=${this._entityChanged("remote_entity")}
               ></ha-entity-picker>
               <ha-entity-picker
@@ -244,7 +290,7 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
           `
         : html`
             <div class="section">
-              <div class="section-title">Boxes</div>
+              <div class="section-title">TVs and boxes</div>
               ${this._boxes.map(
                 (box, index) => html`
                   <div class="box-row">
@@ -256,8 +302,9 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
                     <ha-entity-picker
                       .hass=${this.hass}
                       .value=${box.remote_entity}
-                      .label=${"Remote entity (required)"}
-                      .includeDomains=${["remote"]}
+                      .label=${"TV or box (required)"}
+                      .includeDomains=${CONTROL_DOMAINS}
+                      .entityFilter=${this._isControlEntity}
                       @value-changed=${this._boxEntityChanged(index, "remote_entity")}
                     ></ha-entity-picker>
                     <ha-entity-picker
@@ -267,29 +314,36 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
                       .includeDomains=${["media_player"]}
                       @value-changed=${this._boxEntityChanged(index, "media_player_entity")}
                     ></ha-entity-picker>
-                    <ha-icon-button
-                      .label=${"Move up"}
-                      .disabled=${index === 0}
-                      @click=${() => this._moveBox(index, -1)}
-                    >
-                      <ha-icon icon="mdi:arrow-up"></ha-icon>
-                    </ha-icon-button>
-                    <ha-icon-button
-                      .label=${"Move down"}
-                      .disabled=${index === this._boxes.length - 1}
-                      @click=${() => this._moveBox(index, 1)}
-                    >
-                      <ha-icon icon="mdi:arrow-down"></ha-icon>
-                    </ha-icon-button>
-                    <ha-icon-button .label=${"Remove"} @click=${() => this._removeBox(index)}>
-                      <ha-icon icon="mdi:delete"></ha-icon>
-                    </ha-icon-button>
+                    <div class="box-actions">
+                      <ha-icon-button
+                        .label=${"Move up"}
+                        .disabled=${index === 0}
+                        @click=${() => this._moveBox(index, -1)}
+                      >
+                        <ha-icon icon="mdi:arrow-up"></ha-icon>
+                      </ha-icon-button>
+                      <ha-icon-button
+                        .label=${"Move down"}
+                        .disabled=${index === this._boxes.length - 1}
+                        @click=${() => this._moveBox(index, 1)}
+                      >
+                        <ha-icon icon="mdi:arrow-down"></ha-icon>
+                      </ha-icon-button>
+                      <button
+                        type="button"
+                        class="text-button danger"
+                        aria-label=${`Remove ${box.name || box.remote_entity || "this device"}`}
+                        @click=${() => this._removeBox(index)}
+                      >
+                        Remove
+                      </button>
+                    </div>
                   </div>
                 `
               )}
-              <ha-icon-button .label=${"Add box"} @click=${this._addBox}>
-                <ha-icon icon="mdi:plus"></ha-icon>
-              </ha-icon-button>
+              <button type="button" class="text-button" @click=${this._addBox}>
+                Add TV or box
+              </button>
             </div>
           `}
 
@@ -336,6 +390,12 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
 
       <div class="section">
         <div class="section-title">App shortcuts</div>
+        ${this._mode === "switcher"
+          ? html`<p class="hint">
+              Used for Android TV boxes. Samsung and LG TVs get their own apps and inputs — change
+              those from Settings on the card.
+            </p>`
+          : ""}
         ${this._apps.map(
           (app, index) => html`
             <div class="app-row">
@@ -420,10 +480,35 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
         gap: 4px;
       }
       .box-row {
-        display: grid;
-        grid-template-columns: 1fr 1fr 1fr auto auto auto;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 12px;
+        border: 1px solid var(--divider-color);
+        border-radius: 8px;
+      }
+      .box-actions {
+        display: flex;
         align-items: center;
+        justify-content: flex-end;
         gap: 4px;
+      }
+      .text-button {
+        align-self: flex-start;
+        padding: 8px 12px;
+        border: none;
+        border-radius: 8px;
+        background: none;
+        color: var(--primary-color);
+        font: inherit;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .box-actions .text-button {
+        align-self: center;
+      }
+      .text-button.danger {
+        color: var(--error-color, #db4437);
       }
       .orbit-boxes {
         display: flex;

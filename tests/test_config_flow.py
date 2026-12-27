@@ -127,6 +127,29 @@ async def test_box_subentry_flow_excludes_already_claimed_boxes(hass: HomeAssist
     assert unclaimed_entity_id in allowed
 
 
+async def test_lg_tv_can_be_added_and_removed(hass: HomeAssistant) -> None:
+    """An LG TV is added via its media_player, and once removed is offered again."""
+    parent = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, data={}, options={})
+    parent.add_to_hass(hass)
+    er.async_get(hass).async_get_or_create(
+        "media_player", "webostv", "lg", suggested_object_id="lounge_lg"
+    )
+    key = (parent.entry_id, SUBENTRY_TYPE_BOX)
+
+    result = await hass.config_entries.subentries.async_init(key, context={"source": "user"})
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_REMOTE_ENTITY_ID: "media_player.lounge_lg", CONF_NAME: "Lounge"}
+    )
+    assert result["type"] is data_entry_flow.FlowResultType.CREATE_ENTRY
+    subentry = next(iter(parent.subentries.values()))
+    assert subentry.data[CONF_MEDIA_PLAYER_ENTITY_ID] == "media_player.lounge_lg"
+
+    assert hass.config_entries.async_remove_subentry(parent, subentry.subentry_id)
+    assert not parent.subentries
+    result = await hass.config_entries.subentries.async_init(key, context={"source": "user"})
+    assert result["type"] is data_entry_flow.FlowResultType.FORM
+
+
 async def test_box_subentry_flow_aborts_with_no_candidates(hass: HomeAssistant) -> None:
     """No androidtv_remote entities at all -> a clear abort, not an empty
     unusable form."""
