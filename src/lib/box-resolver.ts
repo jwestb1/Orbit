@@ -1,4 +1,5 @@
 import type { AppShortcut, BoxConfig, OrbitRemoteCardConfig } from "../types";
+import type { OrbitBox } from "./orbit-backend";
 
 export interface ResolvedBox {
   id: string;
@@ -21,7 +22,22 @@ function toResolvedBox(box: BoxConfig): ResolvedBox {
 // Normalizes both card-config shapes (single box vs. switcher `boxes[]`)
 // into one list, so the rest of the card only ever deals with "a list of
 // boxes" plus "which one is active" — never the two config shapes directly.
-export function resolveBoxes(config: OrbitRemoteCardConfig): ResolvedBox[] {
+// `orbitBoxes` is only used in "orbit" mode; null means not loaded.
+export function resolveBoxes(
+  config: OrbitRemoteCardConfig,
+  orbitBoxes: OrbitBox[] | null = null
+): ResolvedBox[] {
+  if (config.mode === "orbit") {
+    // Identified by entity rather than Orbit's own box_id, so `default_box`
+    // is writable by hand and removing then re-adding a TV changes nothing.
+    return (orbitBoxes ?? []).map((box) =>
+      toResolvedBox({
+        name: box.name,
+        remote_entity: box.remote_entity_id,
+        media_player_entity: box.media_player_entity_id ?? undefined,
+      })
+    );
+  }
   // An explicit mode wins over whatever the other shape left behind: the
   // editor keeps both, so without this a removed last box would fall back to
   // the old single-box entity, and turning the switcher off would do nothing.

@@ -21,6 +21,7 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
   // null until loaded, then either the Orbit-configured box list or an
   // empty array if Orbit isn't installed / has no boxes yet.
   @state() private _orbitBoxes: OrbitBox[] | null = null;
+  @state() private _orbitInstalled = false;
 
   private _orbitBoxesRequested = false;
 
@@ -33,6 +34,7 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
       this._orbitBoxesRequested = true;
       void tryListOrbitBoxes(this.hass).then((boxes) => {
         this._orbitBoxes = boxes ?? [];
+        this._orbitInstalled = boxes !== null;
       });
     }
     super.updated(changed);
@@ -48,7 +50,7 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
     stateObj.entity_id.startsWith("remote.") ||
     this.hass.entities?.[stateObj.entity_id]?.platform === "webostv";
 
-  private get _mode(): "single" | "switcher" {
+  private get _mode(): "single" | "switcher" | "orbit" {
     return this._config?.mode ?? ((this._config?.boxes?.length ?? 0) > 0 ? "switcher" : "single");
   }
 
@@ -83,6 +85,14 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
     }
     this._emit(config);
   }
+
+  // The card's own devices are kept, so turning this off restores them.
+  private _orbitModeToggled = (e: Event): void => {
+    if (!this._config) return;
+    const checked = (e.target as HTMLInputElement).checked;
+    const mode = checked ? "orbit" : this._boxes.length > 0 ? "switcher" : "single";
+    this._emit({ ...this._config, mode });
+  };
 
   // Toggling to switcher mode seeds `boxes` from the existing single-box
   // fields (if any) so the user's current entity isn't silently dropped.
@@ -244,12 +254,33 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
 
     return html`
       <div class="section">
-        <ha-formfield .label=${"Multiple TVs or boxes (device switcher)"}>
-          <ha-switch .checked=${this._mode === "switcher"} @change=${this._switcherToggled}></ha-switch>
-        </ha-formfield>
+        ${this._orbitInstalled || this._mode === "orbit"
+          ? html`
+              <ha-formfield .label=${"Use my TVs from the Orbit integration"}>
+                <ha-switch
+                  .checked=${this._mode === "orbit"}
+                  @change=${this._orbitModeToggled}
+                ></ha-switch>
+              </ha-formfield>
+              <p class="hint">
+                Lists every TV and box added in Settings &rsaquo; Devices &amp; Services &rsaquo;
+                Orbit, so adding or removing one there updates this card.
+              </p>
+            `
+          : ""}
+        ${this._mode === "orbit"
+          ? ""
+          : html`
+              <ha-formfield .label=${"Multiple TVs or boxes (device switcher)"}>
+                <ha-switch
+                  .checked=${this._mode === "switcher"}
+                  @change=${this._switcherToggled}
+                ></ha-switch>
+              </ha-formfield>
+            `}
       </div>
 
-      ${orbitBoxes && orbitBoxes.length > 0
+      ${this._mode !== "orbit" && orbitBoxes && orbitBoxes.length > 0
         ? html`
             <div class="section">
               <div class="section-title">Quick add from Orbit</div>
@@ -267,7 +298,9 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
           `
         : ""}
 
-      ${this._mode === "single"
+      ${this._mode === "orbit"
+        ? ""
+        : this._mode === "single"
         ? html`
             <div class="section">
               <div class="section-title">Entities</div>
@@ -390,7 +423,7 @@ export class OrbitRemoteCardEditor extends LitElement implements LovelaceCardEdi
 
       <div class="section">
         <div class="section-title">App shortcuts</div>
-        ${this._mode === "switcher"
+        ${this._mode !== "single"
           ? html`<p class="hint">
               Used for Android TV boxes. Samsung and LG TVs get their own apps and inputs — change
               those from Settings on the card.

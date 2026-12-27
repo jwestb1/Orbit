@@ -89,6 +89,35 @@ describe("resolveBoxes", () => {
   });
 });
 
+describe("orbit mode", () => {
+  const orbitBoxes = [
+    { box_id: "1", name: "Den", remote_entity_id: "remote.den", media_player_entity_id: null },
+    {
+      box_id: "2",
+      name: "Lounge",
+      remote_entity_id: "media_player.lg",
+      media_player_entity_id: "media_player.lg",
+    },
+  ];
+
+  it("lists the integration's devices instead of the card's own", () => {
+    const boxes = resolveBoxes(
+      config({ mode: "orbit", remote_entity: "remote.a", boxes: [{ remote_entity: "remote.b" }] }),
+      orbitBoxes
+    );
+    expect(boxes.map((b) => [b.id, b.name])).toEqual([
+      ["remote.den", "Den"],
+      ["media_player.lg", "Lounge"],
+    ]);
+    expect(boxes[0].media_player_entity).toBeUndefined();
+  });
+
+  it("is empty until loaded, and ignored in other modes", () => {
+    expect(resolveBoxes(config({ mode: "orbit", remote_entity: "remote.a" }))).toEqual([]);
+    expect(resolveBoxes(config({ remote_entity: "remote.a" }), orbitBoxes)).toHaveLength(1);
+  });
+});
+
 describe("explicit mode", () => {
   it("shows only the single device when the switcher is off but boxes are kept", () => {
     const boxes = resolveBoxes(

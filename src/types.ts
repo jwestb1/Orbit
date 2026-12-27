@@ -41,8 +41,9 @@ export interface BoxConfig {
 export interface OrbitRemoteCardConfig extends LovelaceCardConfig {
   type: string;
   // Inferred from `boxes` presence when omitted: "switcher" if non-empty,
-  // otherwise "single".
-  mode?: "single" | "switcher";
+  // otherwise "single". "orbit" fills the switcher from the devices added in
+  // the Orbit integration, ignoring both config shapes below.
+  mode?: "single" | "switcher" | "orbit";
   // Single-box shape — required when `boxes` is absent (enforced in
   // setConfig, not the type, since the two shapes are mutually exclusive).
   remote_entity?: string;
