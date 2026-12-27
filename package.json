@@ -1,6 +1,6 @@
 {
   "name": "orbit-remote-card",
-  "version": "0.5.13",
+  "version": "0.5.14",
   "description": "Trackpad, D-pad and app shortcuts for Android TV, Samsung and LG TVs in Home Assistant.",
   "type": "module",
   "scripts": {
