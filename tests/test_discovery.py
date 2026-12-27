@@ -58,6 +58,42 @@ async def test_ignores_remote_entities_from_other_platforms(hass: HomeAssistant)
     assert async_discover_boxes(hass) == []
 
 
+async def test_discovers_samsung_tv_with_its_own_media_player(hass: HomeAssistant) -> None:
+    """A Samsung TV is controlled through its remote.* entity, like a box."""
+    entry = MockConfigEntry(domain="samsungtv")
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("samsungtv", "tv")}, name="Den TV"
+    )
+    entity_registry = er.async_get(hass)
+    for domain in ("remote", "media_player"):
+        entity_registry.async_get_or_create(
+            domain, "samsungtv", "tv", device_id=device.id, suggested_object_id="den_tv"
+        )
+
+    boxes = async_discover_boxes(hass)
+
+    assert len(boxes) == 1
+    assert boxes[0].remote_entity_id == "remote.den_tv"
+    assert boxes[0].media_player_entity_id == "media_player.den_tv"
+    assert boxes[0].suggested_name == "Den TV"
+    assert boxes[0].brand == "Samsung"
+
+
+async def test_discovers_lg_tv_from_its_media_player(hass: HomeAssistant) -> None:
+    """webostv has no remote.* entity, so the media_player is the control entity."""
+    er.async_get(hass).async_get_or_create(
+        "media_player", "webostv", "lg", suggested_object_id="lounge_lg"
+    )
+
+    boxes = async_discover_boxes(hass)
+
+    assert len(boxes) == 1
+    assert boxes[0].remote_entity_id == "media_player.lounge_lg"
+    assert boxes[0].media_player_entity_id == "media_player.lounge_lg"
+    assert boxes[0].brand == "LG"
+
+
 async def test_ignores_media_player_only_entities(hass: HomeAssistant) -> None:
     """A bare media_player.* entity with no matching remote.* is not a box —
     Orbit's card needs the remote entity to send commands at all."""

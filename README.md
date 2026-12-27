@@ -2,7 +2,7 @@
 
 # 🛰️ Orbit
 
-**A polished, on-screen Android TV remote for Home Assistant.**
+**A polished, on-screen remote for Android TV, Samsung and LG TVs in Home Assistant.**
 
 Trackpad. D-pad. Volume. App shortcuts. All inside your dashboard —
 no physical remote, no separate app.
@@ -29,13 +29,14 @@ no physical remote, no separate app.
 ## What is Orbit?
 
 Orbit is a **custom Lovelace card** (`orbit-remote-card`) that turns any
-card slot on your Home Assistant dashboard into a full Android TV remote —
+card slot on your Home Assistant dashboard into a full TV remote —
 gesture trackpad, D-pad, power/home/back, volume, media transport, a
 keyboard for search boxes, and one-tap app launching. It's built on top of
 Home Assistant's own core [`androidtv_remote`](https://www.home-assistant.io/integrations/androidtv_remote/)
 integration, so it works with **any Android TV box that integration
-supports** — Nvidia Shield, Chromecast with Google TV, and others — not
-just one brand of hardware.
+supports** — Nvidia Shield, Chromecast with Google TV, and others — and
+with **Samsung** and **LG webOS** TVs through their own core integrations
+(see [Supported TVs](#-supported-tvs)).
 
 Point it at one TV, or hand it a whole house full of them: a single card
 can hold **multiple boxes behind a tab/dropdown switcher**, or you can drop
@@ -60,6 +61,29 @@ require touching YAML at all.
 | 🎛️ **Live, synced customization** | Resize the trackpad/D-pad, tune scroll sensitivity, and edit your app grid straight from the dashboard — no edit mode required, and it follows you to every device you log into. |
 | 🧩 **Setup via Devices & Services** *(optional)* | The companion `Orbit` integration adds real box discovery/management under Settings, an admin-only lock, and a one-click factory reset. |
 | 📳 **Haptics & responsive layout** | Vibration feedback on supported devices, and a layout that adapts from phone-portrait to wide desktop dashboards. |
+
+<br>
+
+## 📺 Supported TVs
+
+Orbit works out which kind of device it's controlling from the entity you
+pick; there's nothing else to configure.
+
+| | Android / Google TV | Samsung | LG webOS |
+|---|---|---|---|
+| Home Assistant integration | [`androidtv_remote`](https://www.home-assistant.io/integrations/androidtv_remote/) | [`samsungtv`](https://www.home-assistant.io/integrations/samsungtv/) | [`webostv`](https://www.home-assistant.io/integrations/webostv/) |
+| Entity to pick | `remote.*` | `remote.*` | `media_player.*` |
+| Trackpad, D-pad, volume, media keys | ✅ | ✅ | ✅ |
+| Long-press | ✅ | Sent as a normal press | Sent as a normal press |
+| Text input | ✅ | — (button hidden) | ✅ |
+| Apps | Built-in catalog | Apps and inputs the TV reports, or a built-in list | Apps and inputs the TV reports |
+
+- **Turning a TV on** relies on what you've set up in its Home Assistant
+  integration. LG needs a "turn on requested" automation (usually
+  Wake-on-LAN) and shows as unavailable while off without one.
+- **Samsung apps:** many newer models don't report their installed apps, so
+  Orbit offers a built-in list of common app IDs instead. IDs vary by model
+  year; if one doesn't launch, add a custom shortcut with the right ID.
 
 <br>
 
@@ -91,20 +115,20 @@ halves:
 1. In HACS → **Frontend**, find **Orbit Remote** and click **Download**.
 2. Home Assistant will prompt you to reload the frontend (or restart if asked).
 3. Go to a dashboard, **Edit Dashboard → Add Card**, search for **Orbit
-   Remote**, and pick the entity for your Android TV box. That's it.
+   Remote**, and pick the entity for your TV or box. That's it.
 
 ### 3. *(Optional)* Install the setup integration
 
 1. In HACS → **Integrations**, find **Orbit** and click **Download**.
 2. Restart Home Assistant.
 3. Go to **Settings → Devices & Services → Add Integration → Orbit**.
-4. Use **Add box** on the new Orbit tile to register each Android TV box —
-   discovered automatically from your existing `androidtv_remote` setup.
+4. Use **Add TV or box** on the new Orbit tile to register each device —
+   discovered automatically from your existing Android TV, Samsung and LG
+   integrations.
 
-> **Prerequisite either way:** Home Assistant's core
-> [`androidtv_remote`](https://www.home-assistant.io/integrations/androidtv_remote/)
-> integration must already be set up and paired with your box(es) — Orbit
-> controls them through it, it doesn't replace it.
+> **Prerequisite either way:** the matching Home Assistant core integration
+> (see [Supported TVs](#-supported-tvs)) must already be set up and paired
+> with each device — Orbit controls them through it, it doesn't replace it.
 
 <details>
 <summary><strong>Prefer manual installation, or building from source?</strong></summary>
@@ -176,8 +200,17 @@ boxes:
   - id: bedroom
     name: Bedroom
     remote_entity: remote.bedroom_box
+  - id: den
+    name: Den
+    remote_entity: media_player.den_lg   # LG TVs use their media_player
 default_box: living_room   # optional — defaults to the first box
 ```
+
+The top-level `apps` list applies to Android TV boxes only; give a Samsung
+or LG entry its own `apps` to override what the TV reports.
+
+**To remove a TV or box from a card**, edit the card and press **Remove**
+on its entry.
 
 </details>
 
@@ -186,12 +219,13 @@ default_box: living_room   # optional — defaults to the first box
 ## 🧩 The Orbit integration, in more detail
 
 `custom_components/orbit/` is a small, config-only companion — it never
-talks to your boxes directly (the card still does that through
-`androidtv_remote`'s own entities). All it adds:
+talks to your TVs directly (the card still does that through each
+integration's own entities). All it adds:
 
 - 🏠 A real **Settings → Devices & Services** setup page: discovers your
-  `androidtv_remote` boxes and lets you add/rename/remove each one from one
-  place, instead of hand-typing entity IDs.
+  Android TV, Samsung and LG devices and lets you add/rename/remove each one
+  from one place, instead of hand-typing entity IDs. (To remove one, use the
+  **⋮** menu next to it. Cards keep their own list, so remove it there too.)
 - 🔍 A **"configured boxes" quick-pick** in the card's dashboard editor
   (gracefully falls back to the plain entity picker if this integration
   isn't installed).

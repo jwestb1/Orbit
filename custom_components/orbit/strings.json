@@ -4,39 +4,39 @@
     "step": {
       "user": {
         "title": "Set up Orbit",
-        "description": "Orbit manages the Android TV boxes your Orbit Lovelace cards can control. After finishing this step, use \"Add box\" on the Orbit integration tile to add each box, discovered from your existing Android TV Remote (androidtv_remote) entries."
+        "description": "Orbit manages the TVs and boxes your Orbit Lovelace cards can control. After finishing this step, use \"Add TV or box\" on the Orbit integration tile to add each one, discovered from your existing Android TV Remote, Samsung Smart TV and LG webOS TV integrations."
       }
     },
     "abort": {
-      "already_configured": "Orbit is already set up. Use \"Add box\" on the existing Orbit integration tile to add more boxes."
+      "already_configured": "Orbit is already set up. Use \"Add TV or box\" on the existing Orbit integration tile to add more."
     }
   },
   "config_subentries": {
     "box": {
-      "entry_type": "Box",
+      "entry_type": "TV or box",
       "initiate_flow": {
-        "user": "Add box"
+        "user": "Add TV or box"
       },
       "step": {
         "user": {
-          "title": "Add a box",
-          "description": "Pick an Android TV box exposed by the Android TV Remote (androidtv_remote) integration.",
+          "title": "Add a TV or box",
+          "description": "Pick a device from your Android TV Remote, Samsung Smart TV or LG webOS TV integration.",
           "data": {
-            "remote_entity_id": "Box",
+            "remote_entity_id": "TV or box",
             "name": "Name (optional)"
           }
         },
         "reconfigure": {
-          "title": "Edit box",
-          "description": "Rename this box or point it at a different entity.",
+          "title": "Edit TV or box",
+          "description": "Rename this device or point it at a different entity.",
           "data": {
-            "remote_entity_id": "Box",
+            "remote_entity_id": "TV or box",
             "name": "Name (optional)"
           }
         }
       },
       "abort": {
-        "no_boxes_found": "No unclaimed Android TV boxes were found. Make sure the Android TV Remote (androidtv_remote) integration is set up and paired with your box first."
+        "no_boxes_found": "No TVs or boxes left to add. Set up the Android TV Remote, Samsung Smart TV or LG webOS TV integration for your device first."
       }
     }
   },

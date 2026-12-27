@@ -1,6 +1,6 @@
 """Config flow for Orbit.
 
-One singleton parent config entry ("Orbit"), with each Android TV box added
+One singleton parent config entry ("Orbit"), with each TV or box added
 as a config subentry under it — one "Orbit" tile in Settings > Devices &
 Services, boxes individually addable/removable/renamable underneath. See
 custom_components/orbit/README.md for why this shape was chosen over one
@@ -79,7 +79,8 @@ def _claimed_remote_entity_ids(entry: ConfigEntry) -> set[str]:
 
 def _candidate_schema(candidates: dict[str, DiscoveredBox | None], *, default: str | None = None) -> vol.Schema:
     entity_choices = {
-        entity_id: (box.suggested_name if box else entity_id) for entity_id, box in candidates.items()
+        entity_id: (f"{box.suggested_name} ({box.brand})" if box else entity_id)
+        for entity_id, box in candidates.items()
     }
     remote_key = (
         vol.Required(CONF_REMOTE_ENTITY_ID)
@@ -98,7 +99,7 @@ class OrbitBoxSubentryFlow(ConfigSubentryFlow):
     """Add, or reconfigure, one box under the Orbit config entry."""
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Add a new box, picked from androidtv_remote entities not yet
+        """Add a new box, picked from supported entities not yet
         claimed by another box on this entry."""
         entry = self._get_entry()
         claimed = _claimed_remote_entity_ids(entry)
@@ -139,7 +140,7 @@ class OrbitBoxSubentryFlow(ConfigSubentryFlow):
             if box.remote_entity_id not in claimed
         }
         # Always keep the box's current entity selectable, even if discovery
-        # no longer reports it (e.g. the androidtv_remote entry is
+        # no longer reports it (e.g. its integration is
         # temporarily unavailable) — reconfigure shouldn't lose the existing
         # selection out from under the user.
         candidates.setdefault(current_entity_id, None)

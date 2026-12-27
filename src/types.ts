@@ -7,7 +7,8 @@ export interface AppShortcut {
   icon: string;
   // Android package id. Always required: it's what `current_activity`
   // reports, so it's how the "Now on:" label matches an app, and it's the
-  // stable identity of a shortcut in the picker/storage.
+  // stable identity of a shortcut in the picker/storage. On a Samsung or LG
+  // TV this is instead the app's id, or its name in the TV's source list.
   package: string;
   // Optional deep link (e.g. "https://www.netflix.com/title", "plex://")
   // sent as the `activity` instead of the package id. Strongly preferred:
@@ -30,6 +31,8 @@ export interface TrackpadConfig {
 export interface BoxConfig {
   id?: string;
   name?: string;
+  // The entity commands are sent to: remote.* for Android TV and Samsung,
+  // media_player.* for LG (webostv has no remote entity).
   remote_entity: string;
   media_player_entity?: string;
   apps?: AppShortcut[];
