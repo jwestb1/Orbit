@@ -44,6 +44,14 @@ function sanitize(value: unknown): UiSettingsOverride | null {
     if (layout.length > 0) result.buttonLayout = layout;
   }
   if (isCardThemeId(v.theme)) result.theme = v.theme;
+  const sb = v.soundbar as Record<string, unknown> | undefined;
+  if (sb && typeof sb.entity === "string" && sb.entity && typeof sb.source === "string") {
+    result.soundbar = {
+      entity: sb.entity,
+      source: sb.source,
+      autoSwitch: sb.autoSwitch === true,
+    };
+  }
   return result;
 }
 
